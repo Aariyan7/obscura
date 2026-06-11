@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OBSCURA — The Sphere</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Space+Grotesk:wght@300;400;500&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<style>
+:root{
+  --ink:#070709;--bone:#EFEAE3;--bone-dim:rgba(239,234,227,.5);
+  --tungsten:#E8A33D;--mono:'Space Mono',monospace;--body:'Space Grotesk',sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:var(--ink);color:var(--bone);font-family:var(--body);overflow:hidden;height:100vh}
+button{font-family:inherit;color:inherit;background:none;border:none;cursor:pointer}
+a{color:inherit;text-decoration:none}
+canvas.gl{position:fixed;inset:0;display:block;cursor:grab}
+canvas.gl.dragging{cursor:grabbing}
+.vignette{position:fixed;inset:0;pointer-events:none;z-index:2;
+  background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.55) 100%)}
+.grain{position:fixed;inset:-50%;width:200%;height:200%;pointer-events:none;z-index:3;opacity:.045;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)'/%3E%3C/svg%3E");
+  animation:grain .9s steps(4) infinite}
+@keyframes grain{0%{transform:translate(0,0)}25%{transform:translate(-2%,3%)}50%{transform:translate(3%,-2%)}75%{transform:translate(-3%,-3%)}100%{transform:translate(2%,2%)}}
+
+/* ===== HUD ===== */
+.hud{position:fixed;inset:0;pointer-events:none;z-index:10;font:400 11px/1.5 var(--mono);letter-spacing:.08em}
+.hud>*{pointer-events:auto}
+.logo{position:fixed;top:24px;left:28px;font:400 24px 'Anton';letter-spacing:.08em;color:var(--bone)}
+.logo i{color:var(--tungsten);font-style:normal}
+.sound{position:fixed;top:28px;left:50%;transform:translateX(-50%);display:flex;gap:10px;align-items:center;
+  letter-spacing:.12em}
+.sound .dots{display:inline-flex;gap:2px;align-items:flex-end;height:10px}
+.sound .dots span{width:2px;height:3px;background:currentColor}
+.sound.on .dots span{animation:eq .8s ease-in-out infinite alternate}
+.sound.on .dots span:nth-child(2){animation-delay:.12s}
+.sound.on .dots span:nth-child(3){animation-delay:.24s}
+.sound.on .dots span:nth-child(4){animation-delay:.36s}
+@keyframes eq{from{height:2px}to{height:10px}}
+.blurb{position:fixed;top:26px;left:57%;max-width:215px;color:var(--bone);text-transform:uppercase}
+.clock{position:fixed;top:26px;right:200px;text-align:left;white-space:nowrap}
+.clock .dim{color:var(--bone-dim)}
+.clock b{font-weight:400;display:inline-block;width:5em}
+@media(max-width:1280px){.clock{display:none}}
+.talk{position:fixed;top:22px;right:28px;background:var(--bone);color:#0a0a0a;border-radius:40px;
+  padding:14px 24px;font:500 14px var(--body);transition:transform .25s,background .25s;z-index:11}
+.talk:hover{transform:scale(1.06);background:var(--tungsten)}
+.stats{position:fixed;top:90px;right:28px;text-align:left;color:var(--bone-dim);line-height:1.9}
+.stats b{color:var(--bone);font-weight:400;float:right;margin-left:18px}
+.stats div{display:flex;justify-content:space-between;gap:18px}
+@media(max-width:900px){.stats,.blurb,.clock{display:none}}
+
+.pillnav{position:fixed;bottom:26px;left:50%;transform:translateX(-50%);display:flex;gap:4px;
+  background:rgba(20,20,22,.85);border:1px solid rgba(239,234,227,.12);border-radius:50px;padding:5px;backdrop-filter:blur(8px)}
+.pillnav button,.pillnav a{font:500 14px var(--body);padding:11px 24px;border-radius:40px;color:var(--bone);display:block}
+.pillnav .active{background:var(--bone);color:#0a0a0a}
+.viewtog{position:fixed;bottom:26px;left:28px;display:flex;gap:4px;background:rgba(20,20,22,.85);
+  border:1px solid rgba(239,234,227,.12);border-radius:50px;padding:5px;backdrop-filter:blur(8px)}
+.viewtog button{width:42px;height:42px;border-radius:50%;display:grid;place-items:center}
+.viewtog button.active{background:var(--bone);color:#0a0a0a}
+.hint{position:fixed;bottom:96px;left:50%;transform:translateX(-50%);color:var(--bone-dim);
+  letter-spacing:.25em;transition:opacity .6s}
+.hint.gone{opacity:0}
+
+/* cookie card */
+.cookie{position:fixed;right:28px;bottom:28px;z-index:12;background:var(--bone);color:#0a0a0a;
+  border-radius:18px;padding:22px 24px;max-width:280px;font:400 11px/1.6 var(--mono);
+  transform:translateY(160%);transition:transform .8s cubic-bezier(.22,1,.36,1)}
+.cookie.show{transform:none}
+.cookie .big{display:block;font:700 34px/1 var(--body);letter-spacing:-.02em;margin-top:14px;text-align:right;width:100%}
+.cookie .big.dim{color:rgba(10,10,10,.35);margin-top:2px}
+.cookie .big:hover{color:var(--tungsten)}
+
+/* list view */
+.list{position:fixed;inset:0;z-index:20;background:rgba(7,7,9,.96);backdrop-filter:blur(6px);
+  display:none;flex-direction:column;justify-content:center;padding:0 clamp(20px,8vw,120px)}
+.list.show{display:flex}
+.list .row{display:flex;align-items:baseline;gap:26px;padding:14px 0;border-bottom:1px solid rgba(239,234,227,.1);
+  cursor:pointer;transition:padding-left .3s}
+.list .row:hover{padding-left:18px}
+.list .row:hover .t{color:var(--tungsten)}
+.list .n{font:400 12px var(--mono);color:var(--bone-dim)}
+.list .t{font:400 clamp(20px,3.4vw,42px) 'Anton';text-transform:uppercase;letter-spacing:.02em;transition:color .3s}
+.list .m{margin-left:auto;font:400 11px var(--mono);color:var(--bone-dim);letter-spacing:.14em}
+
+/* ===== detail / player ===== */
+.detail{position:fixed;inset:0;z-index:30;background:#000;display:none}
+.detail.show{display:block}
+.detail video{width:100%;height:100%;object-fit:contain}
+.d-shade{position:absolute;inset:0;pointer-events:none;transition:opacity .4s;
+  background:linear-gradient(180deg,rgba(0,0,0,.6),transparent 30%,transparent 62%,rgba(0,0,0,.85))}
+.detail.hideui .d-shade,.detail.hideui .d-top,.detail.hideui .d-bot{opacity:0}
+.d-top{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:flex-start;
+  padding:26px 36px;transition:opacity .4s}
+.d-back{font:400 12px var(--mono);letter-spacing:.2em;display:flex;gap:10px;align-items:center}
+.d-back:hover{color:var(--tungsten)}
+.d-title{text-align:right}
+.d-title .ns{font:400 10px var(--mono);color:var(--tungsten);letter-spacing:.3em}
+.d-title h4{font:400 clamp(22px,3vw,40px) 'Anton';text-transform:uppercase}
+.d-bot{position:absolute;left:0;right:0;bottom:0;padding:0 36px 26px;transition:opacity .4s}
+.seek{position:relative;height:20px;display:flex;align-items:center;cursor:pointer}
+.seek .rail{width:100%;height:3px;background:rgba(255,255,255,.2)}
+.seek .fill{position:absolute;left:0;height:3px;background:var(--tungsten)}
+.d-ctrl{display:flex;gap:20px;align-items:center;margin-top:8px;font:400 12px var(--mono);color:var(--bone-dim)}
+.d-ctrl b{color:var(--bone);font-weight:400}
+.d-ctrl button:hover{color:var(--tungsten)}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+:focus-visible{outline:2px solid var(--tungsten);outline-offset:3px}
+</style>
+</head>
+<body>
+<canvas class="gl" id="gl"></canvas>
+<div class="vignette"></div>
+<div class="grain"></div>
+
+<div class="hud">
+  <a class="logo" href="index.html">OBSCURA<i>.</i></a>
+  <button class="sound" id="sound"><span class="dots"><span></span><span></span><span></span><span></span></span><span id="soundLbl">SOUND [OFF]</span></button>
+  <div class="blurb">OBSCURA IS AN INDEPENDENT STREAMING HOUSE SCREENING OPEN CINEMA FOR THE WHOLE INTERNET.</div>
+  <div class="clock">
+    <div><span style="color:var(--tungsten)">●</span> <b id="ck1z">LONDON</b> <span id="ck1"></span></div>
+    <div class="dim">◐ <b id="ck2z">LOCAL</b> <span id="ck2"></span></div>
+  </div>
+  <a class="talk" href="index.html#about">Let's Talk</a>
+  <div class="stats" id="stats"></div>
+  <div class="pillnav">
+    <button class="active">Films</button>
+    <a href="index.html">Index</a>
+    <a href="index.html#about">About</a>
+  </div>
+  <div class="viewtog">
+    <button id="tgGrid" class="active" aria-label="Sphere view"><svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor"><rect x="1" y="1" width="5" height="5"/><rect x="9" y="1" width="5" height="5"/><rect x="1" y="9" width="5" height="5"/><rect x="9" y="9" width="5" height="5"/></svg></button>
+    <button id="tgList" aria-label="List view"><svg width="15" height="15" viewBox="0 0 15 15" stroke="currentColor"><path d="M1 3h13M1 7.5h13M1 12h13"/></svg></button>
+  </div>
+  <div class="hint" id="hint">DRAG TO EXPLORE — CLICK TO SCREEN</div>
+</div>
+
+<div class="cookie" id="cookie">
+  WE USE NO COOKIES. WE DO USE LOCALSTORAGE TO REMEMBER WHERE YOU STOPPED WATCHING. FINE BY YOU?
+  <button class="big" id="ckAccept">Accept</button>
+  <button class="big dim" id="ckDecline">Decline</button>
+</div>
+
+<div class="list" id="list"></div>
+
+<div class="detail" id="detail">
+  <video id="dV" playsinline></video>
+  <div class="d-shade"></div>
+  <div class="d-top">
+    <button class="d-back" id="dBack">← BACK TO SPHERE</button>
+    <div class="d-title"><div class="ns">NOW SCREENING</div><h4 id="dTitle"></h4></div>
+  </div>
+  <div class="d-bot">
+    <div class="seek" id="dSeek"><div class="rail"></div><div class="fill" id="dFill"></div></div>
+    <div class="d-ctrl">
+      <button id="dPlay">PAUSE</button>
+      <span><b id="dCur">0:00</b> / <span id="dTot">0:00</span></span>
+      <span style="margin-left:auto">SPACE = PAUSE · ESC = BACK</span>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+/* ===== data (Wikimedia Commons: one path -> stream + poster) ===== */
+const WM=(p,q)=>{const n=p.split('/')[2];return{
+ src:`https://upload.wikimedia.org/wikipedia/commons/transcoded/${p}/${n}.${q}.vp9.webm`,
+ img:`https://upload.wikimedia.org/wikipedia/commons/thumb/${p}/960px--${n}.jpg`}};
+const mk=(id,t,p,g,y,d,st,hiQ='720p')=>({id,t,g,y,d,st,p,pv:WM(p,'240p').src,hi:WM(p,hiQ).src,img:WM(p,'240p').img});
+const FILMS=[
+ mk('spring','Spring','a/a5/Spring_-_Blender_Open_Movie.webm','FANTASY',2019,'8 MIN','BLENDER STUDIO'),
+ mk('sintel','Sintel','f/f1/Sintel_movie_4K.webm','FANTASY',2010,'15 MIN','BLENDER FOUNDATION'),
+ mk('tears','Tears of Steel','1/10/Tears_of_Steel_in_4k_-_Official_Blender_Foundation_release.webm','SCI-FI',2012,'12 MIN','PROJECT MANGO'),
+ mk('cosmos','Cosmos Laundromat','3/36/Cosmos_Laundromat_-_First_Cycle_-_Official_Blender_Foundation_release.webm','DARK COMEDY',2015,'12 MIN','PROJECT GOOSEBERRY'),
+ mk('bunny','Big Buck Bunny','c/c0/Big_Buck_Bunny_4K.webm','COMEDY',2008,'10 MIN','PEACH PROJECT'),
+ mk('dream','Elephants Dream','2/28/Elephants_Dream_%282006%29_1080p24.webm','SURREAL',2006,'11 MIN','PROJECT ORANGE'),
+ mk('coffee','Coffee Run','3/3f/Coffee_Run_-_Blender_Open_Movie-full_movie.webm','DRAMA',2020,'3 MIN','BLENDER STUDIO'),
+ mk('hero','Hero','a/a9/HERO_-_Blender_Open_Movie-full_movie.webm','ACTION',2018,'4 MIN','GREASE PENCIL'),
+ mk('llama','Llama Drama','d/d0/Caminandes-_Llama_Drama_-_Short_Movie.ogv','CAMINANDES',2013,'2 MIN','PABLO VAZQUEZ','480p'),
+ mk('glass','Glass Half','0/02/Glass_Half_-_Blender_Open_Movie-full_movie.webm','COMEDY',2015,'3 MIN','BLENDER STUDIO'),
+ mk('dillama','Gran Dillama','7/7c/Caminandes_-_Gran_Dillama_-_Blender_Foundation%27s_new_Open_Movie.webm','CAMINANDES',2013,'2 MIN','PABLO VAZQUEZ'),
+ mk('llamigos','Llamigos','a/ab/Caminandes_3_-_Llamigos_-_Blender_Animated_Short.webm','CAMINANDES',2016,'2 MIN','PABLO VAZQUEZ'),
+];
+
+/* ===== audio (synthesized) ===== */
+const AE={ctx:null,master:null,music:null,on:false,armed:true,
+ init(){if(this.ctx)return;this.ctx=new AudioContext();
+  this.master=this.ctx.createGain();this.master.gain.value=0;this.master.connect(this.ctx.destination);
+  const c=this.ctx;this.music=c.createGain();this.music.gain.value=.14;
+  const lp=c.createBiquadFilter();lp.type='lowpass';lp.frequency.value=850;
+  const lfo=c.createOscillator(),lg=c.createGain();lfo.frequency.value=.06;lg.gain.value=400;
+  lfo.connect(lg);lg.connect(lp.frequency);lfo.start();
+  this.music.connect(lp);lp.connect(this.master);
+  [[73.42,0],[110,3],[146.83,-4],[174.61,6]].forEach(([f,d])=>{
+   const o=c.createOscillator(),g=c.createGain();o.type='sawtooth';o.frequency.value=f;o.detune.value=d;
+   g.gain.value=.11;o.connect(g);g.connect(this.music);o.start()});
+ },
+ set(on){this.on=on;this.init();if(this.ctx.state==='suspended')this.ctx.resume();
+  this.master.gain.cancelScheduledValues(this.ctx.currentTime);
+  this.master.gain.linearRampToValueAtTime(on?1:0,this.ctx.currentTime+.8)},
+ duck(d){if(this.music)this.music.gain.linearRampToValueAtTime(d?.015:.14,this.ctx.currentTime+.5)},
+ blip(f=1100,dur=.06,v=.1){if(!this.on)return;const c=this.ctx,o=c.createOscillator(),g=c.createGain();
+  o.type='sine';o.frequency.setValueAtTime(f,c.currentTime);o.frequency.exponentialRampToValueAtTime(f*1.4,c.currentTime+dur);
+  g.gain.setValueAtTime(v,c.currentTime);g.gain.exponentialRampToValueAtTime(.0001,c.currentTime+dur);
+  o.connect(g);g.connect(this.master);o.start();o.stop(c.currentTime+dur+.02)},
+ click(){if(!this.on)return;const c=this.ctx,t=c.currentTime,o=c.createOscillator(),g=c.createGain();
+  o.type='triangle';o.frequency.setValueAtTime(220,t);o.frequency.exponentialRampToValueAtTime(70,t+.12);
+  g.gain.setValueAtTime(.28,t);g.gain.exponentialRampToValueAtTime(.0001,t+.14);
+  o.connect(g);g.connect(this.master);o.start(t);o.stop(t+.16)},
+ whoosh(){if(!this.on)return;const c=this.ctx,t=c.currentTime,
+  buf=c.createBuffer(1,c.sampleRate*.7,c.sampleRate),d=buf.getChannelData(0);
+  for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,2);
+  const n=c.createBufferSource(),g=c.createGain(),f=c.createBiquadFilter();
+  f.type='bandpass';f.Q.value=1.2;f.frequency.setValueAtTime(300,t);f.frequency.exponentialRampToValueAtTime(2400,t+.55);
+  g.gain.setValueAtTime(.2,t);g.gain.exponentialRampToValueAtTime(.0001,t+.7);
+  n.buffer=buf;n.connect(f);f.connect(g);g.connect(this.master);n.start(t)}
+};
+const soundBtn=document.getElementById('sound'),soundLbl=document.getElementById('soundLbl');
+function setSound(on){AE.set(on);soundBtn.classList.toggle('on',on);soundLbl.textContent=on?'SOUND [ON]':'SOUND [OFF]'}
+soundBtn.addEventListener('click',()=>{AE.armed=false;setSound(!AE.on)});
+/* phantom-style: arm sound on first gesture anywhere */
+addEventListener('pointerdown',()=>{if(AE.armed){AE.armed=false;setSound(true)}},{once:false,capture:true});
+
+/* ===== three.js sphere ===== */
+const R=7,TW=2.9,TH=1.63;
+/* probe for software GL (SwiftShader/llvmpipe) and degrade gracefully */
+const probe=document.createElement('canvas').getContext('webgl2')||document.createElement('canvas').getContext('webgl');
+const dbg=probe&&probe.getExtension('WEBGL_debug_renderer_info');
+const glName=dbg?probe.getParameter(dbg.UNMASKED_RENDERER_WEBGL):'';
+const SOFT_GL=/swiftshader|llvmpipe|software|basic render/i.test(glName);
+const renderer=new THREE.WebGLRenderer({canvas:document.getElementById('gl'),antialias:!SOFT_GL,powerPreference:'high-performance'});
+renderer.setPixelRatio(SOFT_GL?0.5:Math.min(devicePixelRatio,2));
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x070709);
+const camera=new THREE.PerspectiveCamera(72,1,0.1,40);
+camera.rotation.order='YXZ';scene.add(camera);
+const texLoader=new THREE.TextureLoader();texLoader.setCrossOrigin('anonymous');
+
+/* caption canvas per film (drawn around the tile) */
+function chromeTex(m){
+ const cv=document.createElement('canvas');cv.width=560;cv.height=420;
+ const x=cv.getContext('2d');x.fillStyle='rgba(239,234,227,.85)';
+ x.font='700 19px Space Mono';x.fillText(m.st,4,24);
+ x.font='400 19px Space Mono';x.textAlign='right';x.fillText(String(m.y),556,24);
+ x.textAlign='left';
+ let px=4;[m.g,m.d].forEach(tag=>{
+  const w=x.measureText(tag).width+26;x.strokeStyle='rgba(239,234,227,.5)';
+  x.beginPath();x.roundRect(px,382,w,32,16);x.stroke();
+  x.fillText(tag,px+13,405);px+=w+10});
+ const t=new THREE.CanvasTexture(cv);t.anisotropy=4;return t;
+}
+
+/* shared per-film resources */
+const RES=FILMS.map(m=>{
+ const poster=texLoader.load(m.img);poster.colorSpace=THREE.SRGBColorSpace;
+ const mat=new THREE.MeshBasicMaterial({map:poster});
+ const chrome=new THREE.MeshBasicMaterial({map:chromeTex(m),transparent:true});
+ return{m,mat,chrome,video:null};
+});
+/* swap posters for live 240p previews once playing */
+function startPreviews(){
+ RES.forEach(r=>{
+  if(r.video)return;
+  const v=document.createElement('video');
+  v.muted=true;v.loop=true;v.playsInline=true;v.crossOrigin='anonymous';
+  v.preload='auto';v.src=r.m.pv;r.video=v;
+  v.addEventListener('canplay',()=>{
+   if(r.mat.map&&r.mat.map.isVideoTexture)return;
+   const t=new THREE.VideoTexture(v);t.colorSpace=THREE.SRGBColorSpace;
+   r.mat.map=t;r.mat.needsUpdate=true;
+  },{once:true});
+  v.play().catch(()=>{});
+ });
+}
+
+/* build tile wall: latitude bands, tiles tangent to the inner sphere */
+const tiles=[];const wall=new THREE.Group();scene.add(wall);
+const plane=new THREE.PlaneGeometry(TW,TH);
+const chromePlane=new THREE.PlaneGeometry(TW*1.02,TH*1.36);
+const BANDS=[[-44,9],[-22,12],[0,13],[22,12],[44,9]];
+BANDS.forEach(([deg,cols],bi)=>{
+ const lat=deg*Math.PI/180;
+ for(let c=0;c<cols;c++){
+  const lon=c/cols*Math.PI*2+(deg!==0?Math.PI/cols:0);
+  const r=RES[(c*5+bi*4)%RES.length];  /* coprime strides keep duplicate films apart */
+  const g=new THREE.Group();
+  g.position.set(R*Math.cos(lat)*Math.sin(lon),R*Math.sin(lat),-R*Math.cos(lat)*Math.cos(lon));
+  g.lookAt(0,0,0);
+  const mesh=new THREE.Mesh(plane,r.mat);
+  const chrome=new THREE.Mesh(chromePlane,r.chrome);chrome.position.z=-0.02;
+  g.add(chrome);g.add(mesh);
+  g.userData={film:r.m,lon,lat,mesh};
+  wall.add(g);tiles.push(g);
+ }
+});
+
+/* ===== camera drag with lenis-style easing + inertia ===== */
+const rot={lon:0,lat:0},tgt={lon:0,lat:0},vel={lon:0,lat:0};
+let dragging=false,px=0,py=0,downX=0,downY=0,downT=0,interacted=false,idle=true;
+const glCanvas=renderer.domElement;
+glCanvas.addEventListener('pointerdown',e=>{
+ dragging=true;idle=false;px=downX=e.clientX;py=downY=e.clientY;downT=Date.now();
+ vel.lon=vel.lat=0;glCanvas.classList.add('dragging');
+ if(!interacted){interacted=true;startPreviews();document.getElementById('hint').classList.add('gone')}
+});
+addEventListener('pointermove',e=>{
+ if(!dragging)return;
+ const dx=e.clientX-px,dy=e.clientY-py;px=e.clientX;py=e.clientY;
+ tgt.lon+=dx*.0032;tgt.lat+=dy*.0022;
+ vel.lon=dx*.0032;vel.lat=dy*.0022;
+ tgt.lat=Math.max(-.95,Math.min(.95,tgt.lat));
+});
+addEventListener('pointerup',e=>{
+ if(!dragging)return;dragging=false;glCanvas.classList.remove('dragging');
+ const dist=Math.hypot(e.clientX-downX,e.clientY-downY);
+ if(dist<6&&Date.now()-downT<450)tryClick(e);
+});
+addEventListener('wheel',e=>{
+ if(Detail.open||listOpen)return;idle=true===false;
+ tgt.lat=Math.max(-.95,Math.min(.95,tgt.lat-e.deltaY*.0009));
+ tgt.lon+=e.deltaX*.0012;
+},{passive:true});
+
+/* ===== raycast hover/click ===== */
+const ray=new THREE.Raycaster(),ndc=new THREE.Vector2();
+let hovered=null;
+addEventListener('pointermove',e=>{
+ if(Detail.open||listOpen||dragging)return;
+ ndc.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);
+ ray.setFromCamera(ndc,camera);
+ const hit=ray.intersectObjects(tiles.map(t=>t.userData.mesh))[0];
+ const g=hit?hit.object.parent:null;
+ if(g!==hovered){
+  if(hovered)gsap.to(hovered.scale,{x:1,y:1,z:1,duration:.45,ease:'power3.out'});
+  hovered=g;
+  if(g){gsap.to(g.scale,{x:1.07,y:1.07,z:1.07,duration:.45,ease:'power3.out'});
+   AE.blip(900+Math.random()*400);glCanvas.style.cursor='pointer'}
+  else glCanvas.style.cursor='';
+ }
+});
+function tryClick(e){
+ ndc.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);
+ ray.setFromCamera(ndc,camera);
+ const hit=ray.intersectObjects(tiles.map(t=>t.userData.mesh))[0];
+ if(hit)Detail.openFrom(hit.object.parent);
+}
+
+/* project tile corners -> screen rect (for the page-expand animation) */
+function tileRect(g){
+ const v=new THREE.Vector3();let L=1e9,T=1e9,Rr=-1e9,B=-1e9;
+ [[-TW/2,-TH/2],[TW/2,-TH/2],[TW/2,TH/2],[-TW/2,TH/2]].forEach(([x,y])=>{
+  v.set(x,y,0);g.userData.mesh.localToWorld(v);v.project(camera);
+  const sx=(v.x+1)/2*innerWidth,sy=(1-v.y)/2*innerHeight;
+  L=Math.min(L,sx);Rr=Math.max(Rr,sx);T=Math.min(T,sy);B=Math.max(B,sy);
+ });
+ return`inset(${T.toFixed(0)}px ${(innerWidth-Rr).toFixed(0)}px ${(innerHeight-B).toFixed(0)}px ${L.toFixed(0)}px)`;
+}
+const shortestTo=(cur,target)=>cur+((target-cur+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;
+
+/* ===== detail page ===== */
+const store=JSON.parse(localStorage.getItem('obscura-progress')||'{}');
+const dV=document.getElementById('dV');
+const Detail={
+ el:document.getElementById('detail'),open:false,film:null,tile:null,hideTimer:null,
+ openFrom(g){
+  if(this.open)return;this.open=true;this.film=g.userData.film;this.tile=g;
+  AE.click();AE.whoosh();AE.duck(true);
+  /* 1. swing camera to centre the tile */
+  const want={lon:shortestTo(rot.lon,-g.userData.lon),lat:g.userData.lat};
+  gsap.to([rot,tgt],{lon:want.lon,lat:want.lat,duration:.65,ease:'power3.inOut'});
+  gsap.to(g.scale,{x:1.16,y:1.16,z:1.16,duration:.65,ease:'power3.inOut'});
+  /* 2. expand the page out of the card */
+  gsap.delayedCall(.62,()=>{
+   document.getElementById('dTitle').textContent=this.film.t;
+   dV.src=this.film.hi;
+   const p=store[this.film.id];
+   if(p&&p.t>5&&p.t<(p.dur||1e9)-5)dV.currentTime=p.t;
+   dV.play().catch(()=>{});
+   this.el.classList.add('show');
+   this.el.style.clipPath=tileRect(g);
+   gsap.to(this.el,{clipPath:`inset(0px 0px 0px 0px)`,duration:.75,ease:'power3.inOut'});
+   this.poke();
+  });
+ },
+ close(){
+  if(!this.open)return;
+  this.save();dV.pause();AE.click();AE.duck(false);
+  gsap.to(this.el,{clipPath:tileRect(this.tile),duration:.6,ease:'power3.inOut',
+   onComplete:()=>{this.el.classList.remove('show');this.el.style.clipPath='';
+    dV.removeAttribute('src');dV.load();this.open=false}});
+  gsap.to(this.tile.scale,{x:1,y:1,z:1,duration:.6,ease:'power3.out'});
+ },
+ save(){if(this.film&&dV.duration){store[this.film.id]={t:dV.currentTime,dur:dV.duration};
+  localStorage.setItem('obscura-progress',JSON.stringify(store))}},
+ poke(){this.el.classList.remove('hideui');clearTimeout(this.hideTimer);
+  this.hideTimer=setTimeout(()=>{if(!dV.paused)this.el.classList.add('hideui')},2600)}
+};
+const fmt=s=>{s=Math.floor(s||0);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+document.getElementById('dBack').onclick=()=>Detail.close();
+document.getElementById('dPlay').onclick=e=>{AE.click();dV.paused?dV.play():dV.pause();e.stopPropagation()};
+dV.addEventListener('play',()=>{document.getElementById('dPlay').textContent='PAUSE';Detail.poke()});
+dV.addEventListener('pause',()=>{document.getElementById('dPlay').textContent='PLAY';Detail.poke()});
+dV.addEventListener('ended',()=>Detail.close());
+dV.addEventListener('timeupdate',()=>{
+ document.getElementById('dCur').textContent=fmt(dV.currentTime);
+ document.getElementById('dTot').textContent=fmt(dV.duration);
+ document.getElementById('dFill').style.width=(dV.currentTime/dV.duration*100||0)+'%'});
+document.getElementById('dSeek').addEventListener('click',e=>{
+ const r=e.currentTarget.getBoundingClientRect();
+ dV.currentTime=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*dV.duration;e.stopPropagation()});
+Detail.el.addEventListener('mousemove',()=>Detail.poke());
+Detail.el.addEventListener('click',e=>{if(e.target===dV){dV.paused?dV.play():dV.pause()}});
+addEventListener('keydown',e=>{
+ if(!Detail.open)return;
+ if(e.key==='Escape')Detail.close();
+ if(e.key===' '){e.preventDefault();dV.paused?dV.play():dV.pause()}
+ if(e.key==='ArrowLeft')dV.currentTime-=10;
+ if(e.key==='ArrowRight')dV.currentTime+=10;
+});
+setInterval(()=>Detail.open&&Detail.save(),3000);
+
+/* ===== list view ===== */
+let listOpen=false;
+const list=document.getElementById('list');
+FILMS.forEach((m,i)=>{
+ const row=document.createElement('div');row.className='row';
+ row.innerHTML=`<span class="n">${String(i+1).padStart(2,'0')}</span><span class="t">${m.t}</span><span class="m">${m.g} / ${m.y} / ${m.d}</span>`;
+ row.addEventListener('mouseenter',()=>AE.blip(1300,.05,.07));
+ row.addEventListener('click',()=>{
+  toggleList(false);
+  const g=tiles.find(t=>t.userData.film.id===m.id);
+  if(g)Detail.openFrom(g);
+ });
+ list.appendChild(row);
+});
+function toggleList(on){
+ listOpen=on;AE.click();
+ list.classList.toggle('show',on);
+ document.getElementById('tgList').classList.toggle('active',on);
+ document.getElementById('tgGrid').classList.toggle('active',!on);
+ if(on)gsap.fromTo('.list .row',{y:40,opacity:0},{y:0,opacity:1,stagger:.05,duration:.6,ease:'power3.out'});
+}
+document.getElementById('tgList').onclick=()=>toggleList(true);
+document.getElementById('tgGrid').onclick=()=>toggleList(false);
+
+/* ===== HUD: clock, stats, cookie ===== */
+const ck1=document.getElementById('ck1'),ck2=document.getElementById('ck2');
+setInterval(()=>{
+ const now=new Date();
+ ck1.textContent=now.toLocaleTimeString('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'})+' GMT';
+ ck2.textContent=now.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})+' LOCAL';
+},1000);
+let frames=0,fps=0,lastF=performance.now();
+const stats=document.getElementById('stats');
+let fakeGpu=34;
+setInterval(()=>{
+ fakeGpu=Math.max(12,Math.min(97,fakeGpu+(Math.random()*14-7)));
+ stats.innerHTML=
+  `<div>FPS<b>${fps}</b></div><div>DPR<b>${Math.min(devicePixelRatio,2).toFixed(1)}</b></div>`+
+  `<div>TILES<b>${tiles.length}</b></div><div>STREAMS<b>${RES.filter(r=>r.video).length}</b></div>`+
+  `<div>GPU UTIL<b>${fakeGpu.toFixed(0)} %</b></div>`+
+  `<div>LON<b>${(rot.lon*57.3%360).toFixed(0)}°</b></div><div>LAT<b>${(rot.lat*57.3).toFixed(0)}°</b></div>`;
+},500);
+setTimeout(()=>document.getElementById('cookie').classList.add('show'),2200);
+document.getElementById('ckAccept').onclick=()=>{AE.click();document.getElementById('cookie').classList.remove('show')};
+document.getElementById('ckDecline').onclick=()=>{AE.click();localStorage.removeItem('obscura-progress');
+ document.getElementById('cookie').classList.remove('show')};
+document.querySelectorAll('.pillnav button,.pillnav a,.viewtog button,.talk,.sound,.logo').forEach(b=>{
+ b.addEventListener('mouseenter',()=>AE.blip(1400,.05,.07));
+ b.addEventListener('click',()=>AE.click());
+});
+
+/* ===== resize + render loop ===== */
+function resize(){
+ camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+}
+addEventListener('resize',resize);resize();
+/* intro: swing in from above */
+rot.lat=tgt.lat=-1.1;gsap.to([rot,tgt],{lat:0,duration:2.2,ease:'power3.out',delay:.2});
+window.__dbg={rot,tgt,camera,renderer,scene,tiles,Detail,RES,startPreviews,tick:null};
+function tick(t){
+ if(window.__STOP)return;
+ frames++;if(t-lastF>1000){fps=frames;frames=0;lastF=t}
+ if(!dragging){
+  tgt.lon+=vel.lon;tgt.lat+=vel.lat;
+  vel.lon*=.94;vel.lat*=.94;
+  tgt.lat=Math.max(-.95,Math.min(.95,tgt.lat));
+  if(idle&&!Detail.open&&!listOpen)tgt.lon+=.00045;  /* slow drift until first touch */
+ }
+ rot.lon+=(tgt.lon-rot.lon)*.075;
+ rot.lat+=(tgt.lat-rot.lat)*.075;
+ camera.rotation.set(rot.lat,rot.lon,0);
+ renderer.render(scene,camera);
+}
+window.__dbg.tick=tick;
+(function loop(t){requestAnimationFrame(loop);tick(t)})(performance.now());
+/* rAF pauses in hidden tabs; keep a slow heartbeat so the scene is never blank */
+setInterval(()=>{if(document.hidden)tick(performance.now())},200);
+</script>
+</body>
+</html>
